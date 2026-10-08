@@ -39,7 +39,11 @@ def _observed_links(doc):
     )
 
 
-def _reconcile_runtime_with_metadata(doc, command_name=None):
+def _reconcile_runtime_with_metadata(
+    doc,
+    command_name=None,
+    invalidated_link_ids=None,
+):
     """Match runtime state to endpoint metadata without a full document scan."""
     saved = _observed_links(doc)
     active = state.states(doc, create=False)
@@ -47,7 +51,7 @@ def _reconcile_runtime_with_metadata(doc, command_name=None):
     for link_id, link_state in list(active.items()):
         link = saved.get(link_id)
         if link is None and alert_on_missing:
-            solver.invalidate(doc, link_state)
+            solver.invalidate(doc, link_state, invalidated_link_ids)
         elif link is None or not link.valid:
             state.remember_state(doc, link_state)
 
@@ -109,13 +113,20 @@ def end_command_handler(sender, event):
     if conduit is not None:
         conduit.command_ended()
 
-    pending = _reconcile_runtime_with_metadata(doc, _command_name(event))
+    invalidated_link_ids = set()
+    pending = _reconcile_runtime_with_metadata(
+        doc,
+        _command_name(event),
+        invalidated_link_ids,
+    )
     if state.states(doc, create=False):
         _solving = True
         try:
-            solver.maintain_changed_states(doc, pending)
+            solver.maintain_changed_states(doc, pending, invalidated_link_ids)
         finally:
             _solving = False
+    if invalidated_link_ids:
+        solver._show_invalid_alert(len(invalidated_link_ids))
 
     state.age_recent_object_ids(doc)
     if not state.states(doc, create=False):

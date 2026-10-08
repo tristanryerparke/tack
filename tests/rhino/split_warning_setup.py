@@ -29,8 +29,9 @@ def setup_split_warning():
 
     warning = {"count": 0}
 
-    def record_warning():
+    def record_warning(count=1):
         warning["count"] += 1
+        warning["relationships"] = count
 
     solver._show_invalid_alert = record_warning  # ty: ignore[invalid-assignment]
     sc.sticky[STICKY_KEY] = {

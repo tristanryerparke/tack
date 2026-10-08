@@ -203,6 +203,7 @@ def test_splitting_either_tack_endpoint_requests_invalid_warning(
             ("script", RHINO_DIR / "split_warning_setup.py"),
             ("command", "_Split _SelID {cutter_id} _Enter _Enter"),
             ("script", RHINO_DIR / "split_warning_collect.py"),
+            ("command", "_Undo _Enter"),
         ],
         rhino_instance,
     )
@@ -218,6 +219,28 @@ def test_splitting_either_tack_endpoint_requests_invalid_warning(
     }
     assert {key: parent_result[key] for key in expected} == expected
     assert {key: child_result[key] for key in expected} == expected
+
+
+@pytest.mark.rhino
+def test_splitting_shared_tack_parent_groups_invalid_warning(
+    _rhino_instance_for_document,
+):
+    rhino_instance = _rhino_instance_for_document(FIXTURES / "split_tack_warning.3dm")
+    from rhino_flow import run_flow
+
+    setup, result = run_flow(
+        [
+            ("script", RHINO_DIR / "split_multiple_warning_setup.py"),
+            ("command", "_Split _SelID {cutter_id} _Enter _Enter"),
+            ("script", RHINO_DIR / "split_multiple_warning_collect.py"),
+        ],
+        rhino_instance,
+    )
+
+    assert setup["cutter_id"]
+    assert result["warning_calls"] == [2]
+    assert not result["remaining_link_ids"]
+    assert result["runtime_count"] == 0
 
 
 @pytest.mark.rhino

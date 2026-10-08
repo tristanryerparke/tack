@@ -90,6 +90,13 @@ namespace RhinoCodePlatform.Rhino3D.Projects.Plugin
       Application.Instance.AsyncInvoke(() =>
       {
         m_bootstrapScheduled = false;
+        lock (s_instances)
+        {
+          TackPanel panel;
+          if (!s_instances.TryGetValue(m_instanceId, out panel)
+            || !ReferenceEquals(panel, this))
+            return;
+        }
         if (!ProjectPlugin.InstallPythonPanel(
           m_documentSerialNumber,
           m_instanceId.ToString()))
