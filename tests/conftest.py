@@ -1,18 +1,88 @@
 """Fixtures for tests that launch a disposable Rhino instance."""
 
 import json
+import os
 import shutil
+import signal
+import subprocess
 from pathlib import Path
 
 import pytest
 
-
 BLANK_FILE = Path(__file__).with_name("blank_file.3dm")
+TEST_RHINO_ROOT = Path(
+    os.environ.get(
+        "TACK_TEST_RHINO_ROOT",
+        Path.home() / ".local/share/run-in-rhino/rhino8-test",
+    )
+).expanduser()
+TEST_RHINO_EXECUTABLE = TEST_RHINO_ROOT / "bin/rhinoceros-test"
+TEST_RHINO_MONITOR = (
+    TEST_RHINO_ROOT
+    / "Rhino 8 Test.app/Contents/Frameworks/RhinoMonitor.app/Contents/MacOS/RhinoMonitor"
+)
+TEST_RHINO_TMPDIR = TEST_RHINO_ROOT / "tmp"
+
+
+def _test_monitor_process_ids(rhino_process_id):
+    result = subprocess.run(
+        ["ps", "-axo", "pid=,command="],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    process_ids = []
+    expected_prefix = f"{TEST_RHINO_MONITOR} "
+    expected_parent = f" -ppid {rhino_process_id} "
+    for line in result.stdout.splitlines():
+        pid_text, separator, command = line.strip().partition(" ")
+        if (
+            separator
+            and command.startswith(expected_prefix)
+            and expected_parent in f" {command} "
+        ):
+            process_ids.append(int(pid_text))
+    return process_ids
+
+
+def _stop_test_rhino(instance):
+    monitor_process_ids = _test_monitor_process_ids(instance.process.pid)
+    pipe_path = Path(instance.pipe_path)
+    instance.stop()
+    pipe_path.unlink(missing_ok=True)
+    for process_id in monitor_process_ids:
+        try:
+            os.kill(process_id, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+
+
+def _launch_test_rhino(source):
+    from run_in_rhino.app_control.instance import launch_rhino
+
+    if not TEST_RHINO_EXECUTABLE.is_file():
+        raise FileNotFoundError(
+            f"Isolated Rhino test executable not found: {TEST_RHINO_EXECUTABLE}"
+        )
+
+    TEST_RHINO_TMPDIR.mkdir(parents=True, exist_ok=True)
+    previous_tmpdir = os.environ.get("TMPDIR")
+    os.environ["TMPDIR"] = str(TEST_RHINO_TMPDIR)
+    try:
+        return launch_rhino(
+            source,
+            executable=TEST_RHINO_EXECUTABLE,
+            disposable=True,
+        )
+    finally:
+        if previous_tmpdir is None:
+            os.environ.pop("TMPDIR", None)
+        else:
+            os.environ["TMPDIR"] = previous_tmpdir
 
 
 @pytest.fixture(scope="session")
 def _rhino_instance_for_document():
-    from run_in_rhino.app_control.instance import launch_rhino
     from run_in_rhino.orchestration import run_rhino_python_til_done
 
     current = {"source": None, "instance": None}
@@ -67,7 +137,7 @@ with OutputParasite(connection, done_msg=True):
         ):
             return instance
         if instance is None or instance.process.poll() is not None:
-            instance = launch_rhino(source, disposable=True)
+            instance = _launch_test_rhino(source)
             run_script(
                 instance,
                 """# r: websocket-client
@@ -85,7 +155,7 @@ SocketConnection().send_done()
     yield instance_for
 
     if current["instance"] is not None:
-        current["instance"].stop()
+        _stop_test_rhino(current["instance"])
 
 
 @pytest.fixture
