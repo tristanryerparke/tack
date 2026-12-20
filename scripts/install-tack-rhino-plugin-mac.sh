@@ -3,27 +3,25 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-RHINOCODE="${RHINOCODE:-/Applications/Rhino 8.app/Contents/Resources/bin/rhinocode}"
+RHINO_VERSION="8"
 RHINO_PROJECT="$REPO_ROOT/tack.rhproj"
-GENERATED_ROOT="$REPO_ROOT/build/rh8"
-GENERATED_PROJECT="$GENERATED_ROOT/src/Tack/Tack.csproj"
-GENERATED_PLUGIN="$GENERATED_ROOT/Tack.rhp"
 PROJECT_DATA_EXTRACTOR="$REPO_ROOT/utilities/ProjectDataExtractor/ProjectDataExtractor.csproj"
 PLUGIN_NAME="Tack"
-MAC_PLUGINS_DIR="${RHINO_MAC_PLUGINS_DIR:-$HOME/Library/Application Support/McNeel/Rhinoceros/8.0/MacPlugIns}"
-INSTALL_DIR="$MAC_PLUGINS_DIR/$PLUGIN_NAME.rhp"
 MODE="development"
 CONFIGURATION=""
 
 usage() {
   cat <<'EOF'
-Usage: scripts/install-tack-rhino-plugin-mac.sh [--mode development|production] [--configuration Debug|Release]
+Usage: scripts/install-tack-rhino-plugin-mac.sh [--mode development|production] [--configuration Debug|Release] [--rhino-version 8|9]
 
 Generates Tack's native Rhino commands, applies its stable C# panel and
 persistence extension, and installs one mutually exclusive plug-in bundle.
 
 Development mode reads Tack Python and panel command files from this checkout.
 Production mode packages a Tack Python snapshot and uses native commands.
+
+--rhino-version selects which installed Rhino (8 or 9) to generate, build,
+and install against. Defaults to 8.
 
 EOF
 }
@@ -36,6 +34,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --configuration)
       CONFIGURATION="${2:-}"
+      shift 2
+      ;;
+    --rhino-version)
+      RHINO_VERSION="${2:-}"
       shift 2
       ;;
     -h|--help)
@@ -54,10 +56,22 @@ if [[ "$MODE" != "development" && "$MODE" != "production" ]]; then
   echo "Mode must be development or production." >&2
   exit 2
 fi
+if [[ "$RHINO_VERSION" != "8" && "$RHINO_VERSION" != "9" ]]; then
+  echo "Rhino version must be 8 or 9." >&2
+  exit 2
+fi
 if [[ "$OSTYPE" != darwin* ]]; then
-  echo "This installer targets Rhino 8 for macOS." >&2
+  echo "This installer targets Rhino for macOS." >&2
   exit 1
 fi
+
+RHINOCODE="${RHINOCODE:-/Applications/Rhino $RHINO_VERSION.app/Contents/Resources/bin/rhinocode}"
+GENERATED_ROOT="$REPO_ROOT/build/rh$RHINO_VERSION"
+GENERATED_PROJECT="$GENERATED_ROOT/src/Tack/Tack.csproj"
+GENERATED_PLUGIN="$GENERATED_ROOT/Tack.rhp"
+MAC_PLUGINS_DIR="${RHINO_MAC_PLUGINS_DIR:-$HOME/Library/Application Support/McNeel/Rhinoceros/$RHINO_VERSION.0/MacPlugIns}"
+INSTALL_DIR="$MAC_PLUGINS_DIR/$PLUGIN_NAME.rhp"
+
 if [[ ! -x "$RHINOCODE" ]]; then
   echo "RhinoCode CLI was not found: $RHINOCODE" >&2
   exit 1
@@ -72,12 +86,12 @@ rm -rf "$GENERATED_ROOT"
 echo "Generating native Python commands from $RHINO_PROJECT..."
 "$RHINOCODE" project build "$RHINO_PROJECT" \
   --buildpath "$REPO_ROOT/build" \
-  --buildtarget '8.*'
+  --buildtarget "$RHINO_VERSION.*"
 
 dotnet run --project "$PROJECT_DATA_EXTRACTOR" -- \
   "$GENERATED_PLUGIN" \
   "$(dirname "$GENERATED_PROJECT")/Plugin.Data.resources"
-uv run "$SCRIPT_DIR/prepare-tack-script-plugin.py"
+uv run "$SCRIPT_DIR/prepare-tack-script-plugin.py" "rh$RHINO_VERSION"
 
 echo "Building $PLUGIN_NAME ($CONFIGURATION)..."
 dotnet build "$GENERATED_PROJECT" -c "$CONFIGURATION"

@@ -1,15 +1,18 @@
 """Apply Tack's maintained C# extension to a generated Script Editor plugin."""
 
 import shutil
+import sys
 from pathlib import Path
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
-GENERATED_PROJECT = REPOSITORY_ROOT / "build" / "rh8" / "src" / "Tack"
 EXTENSION_SOURCE = REPOSITORY_ROOT / "csharp" / "TackScriptPlugin"
 
 
 def main():
+    generated_root = sys.argv[1] if len(sys.argv) > 1 else "rh8"
+    GENERATED_PROJECT = REPOSITORY_ROOT / "build" / generated_root / "src" / "Tack"
+
     project_plugin = GENERATED_PROJECT / "ProjectPlugin.cs"
     source = project_plugin.read_text()
     source = source.replace(
